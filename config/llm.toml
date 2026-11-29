@@ -25,7 +25,24 @@ model = "claude-sonnet-5-5"
 effort = "high"
 max_tokens = 2048
 
+# resolve: used when the chatbot is not sure of a message and asks the admin to choose an outcome
+# (prompts/resolve-ambiguity). Remove the table to turn it off; the message then goes on without options.
+[components.resolve]
+source = "anthropic"
+model = "claude-sonnet-5-5"
+effort = "medium"
+max_tokens = 2048
+
+# admin: reads an admin's command when the programmatic parser cannot (prompts/admin-command). Remove the table to
+# turn it off; the admin is then asked again with the format.
+[components.admin]
+source = "anthropic"
+model = "claude-haiku-5-5"
+effort = "low"
+max_tokens = 512
+
 [budget]
 per_message_usd = 0.05  # spend allowed on one message, across all its calls
 per_day_usd = 5.00      # spend allowed in one UTC day, across all messages
 kill_switch = false     # true refuses every model call
+admin_per_day_usd = 1.00  # admin model calls (reading admin commands) in one UTC day; over this, a warning to investigate

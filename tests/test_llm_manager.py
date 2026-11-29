@@ -27,8 +27,9 @@ def tier1_block(extra=None):
 
 def test_the_committed_config_loads_and_names_the_components():
     cfg = load(REPO / "config" / "llm.toml")
-    assert set(cfg.components) == {"intent", "tier1"}
+    assert set(cfg.components) == {"intent", "tier1", "resolve", "admin"}
     assert cfg.components["tier1"].settings.model == HAIKU
+    assert cfg.components["resolve"].settings.model == "claude-sonnet-5-5"  # the admin-choice options prompt
     assert cfg.components["tier1"].escalate.model == "claude-sonnet-5-5"  # the one retry for a confidence below 0.9
     assert cfg.budget.kill_switch is False and cfg.budget.per_message_usd > 0
 
@@ -312,7 +313,7 @@ def test_the_replay_panel_reads_and_saves_the_file_and_refuses_bad_saves(tmp_pat
     client = TestClient(create_replay(Settings(str(tmp_path / "r.db"), base.queue_url, None, base.roster_path, None),
                                       TraceStore(tmp_path / "r.db")))
     got = client.get("/api/llm-config").json()
-    assert set(got["components"]) == {"intent", "tier1"}
+    assert set(got["components"]) == {"intent", "tier1", "resolve", "admin"}
     got["components"]["tier1"]["model"] = "claude-sonnet-5-5"
     assert client.put("/api/llm-config", json=got).status_code == 200
     assert load(path).components["tier1"].settings.model == "claude-sonnet-5-5"

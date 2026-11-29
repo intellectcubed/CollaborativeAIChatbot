@@ -57,6 +57,17 @@ class GroupMeCallback(BaseModel):
         return datetime.fromtimestamp(self.created_at, timezone.utc).astimezone(GROUP_TZ)
 
 
+def admin_choice_text(option: int, ref: str) -> RedactedText:
+    """The text of an admin's choice event: no message content, only the option and the reference code."""
+    return RedactedText.mint(f"Admin chose option {option} for {ref}")
+
+
+def admin_originated(event) -> bool:
+    """True for anything the admin sent (a choice, or a turn in a conversation with the admin). Such a message names
+    its own squad and is never asked back to the admin."""
+    return event.admin_choice is not None or event.admin_turn is not None
+
+
 class Event(BaseModel):
     """What goes on the queue. Contains redacted text only."""
 
@@ -71,3 +82,7 @@ class Event(BaseModel):
     pii_outcome: str
     pii_redactions: dict[str, int] = Field(default_factory=dict)
     live_calendar: bool = True  # False: this message may only be previewed, never written to the calendar
+    # Set only for the admin's reply in the admin group: {"ref": "7F3A", "option": 2}. Source is then "admin".
+    admin_choice: dict | None = None
+    # Set for a message in a conversation with the admin that is not a number: {"kind": confirm|command|adhoc, "ref"}.
+    admin_turn: dict | None = None

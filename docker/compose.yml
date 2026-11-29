@@ -1,4 +1,4 @@
-# Local MVP stack. Run from the repo root:  docker compose -f docker/compose.yml up --build
+name: 95chatbot  # the Docker project name (containers and networks); the volumes below keep their existing names
 x-app: &app
   build:
     context: ..
@@ -13,6 +13,9 @@ x-app: &app
     AWS_DEFAULT_REGION: us-east-1
     ROSTER_PATH: /roster/roster.csv
     INGEST_URL: http://ingest:8000
+    WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-}  # shared secret in the callback URL (?token=...); ingest checks it, replay sends it
+    GROUPME_ADMIN_GROUP_ID: ${GROUPME_ADMIN_GROUP_ID:-}  # ingest routes this group's messages as the admin's choices
+    CHANNELS_PATH: ${CHANNELS_PATH:-/app/config/channels.groupme.toml}  # live replies go to GroupMe (needs GROUPME_BOT_ID in .env); set to /app/config/channels.toml for log-only
   volumes:
     - trace-data:/data
     - ../config/roster.local.csv:/roster/roster.csv:ro
@@ -52,6 +55,18 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       queue: {condition: service_started}
+
+  # Named Cloudflare tunnel for the public domain. Off by default: start it with
+  #   docker compose -f docker/compose.yml --profile public up -d cloudflared
+  # Hostname routing is set in the Cloudflare dashboard. Token in .env as CLOUDFLARE_CHATBOT_TUNNEL_TOKEN.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["public"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_CHATBOT_TUNNEL_TOKEN:-}
+    depends_on:
+      ingest: {condition: service_started}
 
   agent:
     <<: *app
@@ -103,4 +118,6 @@ services:
 
 volumes:
   pg-data:
+    name: docker_pg-data  # existing test database volume, kept so no data is lost
   trace-data:
+    name: docker_trace-data  # existing trace volume, kept

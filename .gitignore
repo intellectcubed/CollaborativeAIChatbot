@@ -242,3 +242,4 @@ config/roster.local.csv
 *.db
 *.db-wal
 *.db-shm
+logs/

@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "understood": {"type": "boolean"},
+    "action": {"type": "string", "enum": ["NoCrew", "AddCrew", "GetShift", ""]},
+    "squad": {"type": "string"},
+    "date": {"type": "string"},
+    "start": {"type": "string"},
+    "end": {"type": "string"},
+    "reason": {"type": "string"}
+  },
+  "required": ["understood", "action", "squad", "date", "start", "end", "reason"],
+  "additionalProperties": false
+}

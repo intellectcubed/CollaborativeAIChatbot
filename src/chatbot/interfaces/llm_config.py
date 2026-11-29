@@ -10,7 +10,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-COMPONENTS = ("intent", "tier1")  # the only names a component may use in the file
+COMPONENTS = ("intent", "tier1", "resolve", "admin")  # the only names a component may use in the file
 SOURCES = ("anthropic", "openrouter")
 ANTHROPIC_EFFORTS = ("low", "medium", "high", "max")
 # OpenRouter sends these as reasoning effort. Which ones a given model accepts is up to the model.
@@ -44,6 +44,7 @@ class Budget:
     per_message_usd: float = 0.05  # spend on one message, across all its calls
     per_day_usd: float = 5.00  # spend in one UTC day, across all messages and tests
     kill_switch: bool = False  # True: refuse every call
+    admin_per_day_usd: float = 1.00  # admin model calls in one UTC day: over this, a warning for a person to investigate
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,7 @@ def parse(data: dict) -> LlmConfig:
         per_message_usd=_money(budget_body, "per_message_usd", 0.05, "budget"),
         per_day_usd=_money(budget_body, "per_day_usd", 5.00, "budget"),
         kill_switch=budget_body.get("kill_switch", False),
+        admin_per_day_usd=_money(budget_body, "admin_per_day_usd", 1.00, "budget"),
     )
     if not isinstance(budget.kill_switch, bool):
         raise ConfigError("budget.kill_switch must be true or false")
@@ -146,7 +148,7 @@ def to_dict(cfg: LlmConfig) -> dict:
             body["escalate"] = _settings_dict(comp.escalate)
         components[name] = body
     budget = {"per_message_usd": cfg.budget.per_message_usd, "per_day_usd": cfg.budget.per_day_usd,
-              "kill_switch": cfg.budget.kill_switch}
+              "kill_switch": cfg.budget.kill_switch, "admin_per_day_usd": cfg.budget.admin_per_day_usd}
     return {"components": components, "budget": budget}
 
 

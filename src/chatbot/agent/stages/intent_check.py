@@ -14,7 +14,7 @@ class IntentCheck(Stage):
     fail_open = True
 
     def applies(self, ctx):
-        return ctx.llm.has("intent")
+        return not ctx.short_circuit and ctx.llm.has("intent")
 
     def run(self, ctx, step):
         prompt = load_prompt("intent")

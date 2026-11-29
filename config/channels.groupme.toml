@@ -1,0 +1,12 @@
+# Routes with live GroupMe replies on: real GroupMe messages are answered in the group through the bot.
+# Used by the Docker stack (CHANNELS_PATH in docker/compose.yml). The committed default, channels.toml,
+# keeps live replies log-only so that a plain checkout never posts anywhere.
+#
+# groupme: posts through the bot named by GROUPME_BOT_ID / GROUPME_BOT_IDS (see channels/groupme.py);
+#          with no bot id for the group, the reply is skipped and only recorded in the outbox
+# admin: the admin group (GROUPME_ADMIN_BOT_ID / GROUPME_ADMIN_GROUP_ID): questions for the admin and results of
+#        the admin's choices. Without it, those are only recorded in the outbox.
+[routes]
+live = "groupme"
+replay = "replay"
+admin = "groupme_admin"

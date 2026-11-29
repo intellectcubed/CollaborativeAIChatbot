@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "properties": {
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {"type": "string"},
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {"type": "string", "enum": ["NoCrew", "AddCrew"]},
+                "squads": {"type": "array", "items": {"type": "string"}},
+                "date": {"type": "string"},
+                "start": {"type": "string"},
+                "end": {"type": "string"},
+                "end_date": {"type": "string"}
+              },
+              "required": ["action", "squads", "date", "start", "end", "end_date"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["label", "commands"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["options"],
+  "additionalProperties": false
+}

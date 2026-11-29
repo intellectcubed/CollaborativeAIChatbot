@@ -8,6 +8,7 @@ from chatbot.channels.builtin import LogChannel, ReplayChannel
 from chatbot.models import Event, RedactedText
 from chatbot.tracing.store import HISTORY_HOURS, TraceStore
 from tests.fakes import FakeLlm, cmd, reply
+from chatbot.policy import Policy
 
 NOW = datetime(2026, 11, 2, 14, 10, tzinfo=timezone.utc)
 
@@ -68,13 +69,13 @@ def test_the_agent_records_a_bot_reply_only_when_it_was_delivered(tmp_path):
 
     replay_store = TraceStore(tmp_path / "replay")
     replay_store.start_trace("t1", "replay", "u", "x")
-    handle(event(), replay_store, FakeLlm(question), channels=channels)
+    handle(event(), replay_store, FakeLlm(question), channels=channels, policy=Policy(clarify_with="group"))
     [bot] = [r for r in replay_store.history("54", until=NOW + timedelta(seconds=1)) if r["kind"] == "bot"]
     assert (bot["text"], bot["addressee"]) == ("Which day?", "Member-1")
 
     live_store = TraceStore(tmp_path / "live")
     live_store.start_trace("t1", "live", "u", "x")
-    handle(event().model_copy(update={"source": "live"}), live_store, FakeLlm(question), channels=channels)
+    handle(event().model_copy(update={"source": "live"}), live_store, FakeLlm(question), channels=channels, policy=Policy(clarify_with="group"))
     assert not [r for r in live_store.history("54", until=NOW + timedelta(seconds=1)) if r["kind"] == "bot"]
 
 

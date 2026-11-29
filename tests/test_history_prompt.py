@@ -9,6 +9,7 @@ from chatbot.channels.builtin import LogChannel, ReplayChannel
 from chatbot.models import Event, RedactedText
 from chatbot.tracing.store import TraceStore
 from tests.fakes import FakeLlm, cmd, intent_reply, reply
+from chatbot.policy import Policy
 
 NOW = datetime(2026, 11, 2, 14, 10, tzinfo=timezone.utc)
 CHANNELS = Channels({"replay": ReplayChannel(), "log": LogChannel()}, {"live": "log", "replay": "replay"})
@@ -34,7 +35,7 @@ def event():
 
 def test_the_bot_label_is_shown_in_the_prompt_and_other_squads_last_hour_are_included(store):
     llm = FakeLlm([intent_reply(True, 0.9), reply(commands=[], confidence=0.9)])
-    handle(event(), store, llm, intent_model="claude-haiku-5-5", channels=CHANNELS)
+    handle(event(), store, llm, intent_model="claude-haiku-5-5", channels=CHANNELS, policy=Policy(clarify_with="group"))
     for call in llm.calls:
         assert "bot → Member-1 (squad 54): Did you mean this Saturday?" in call["user"]
         assert "Member-2 (squad 54): we are short tonight" in call["user"]
@@ -44,7 +45,7 @@ def test_the_bot_label_is_shown_in_the_prompt_and_other_squads_last_hour_are_inc
 
 def test_the_chat_gets_only_the_plain_message(store):
     llm = FakeLlm([intent_reply(True, 0.9), reply(commands=[cmd("Clarify", question="Which day?")], confidence=0.9)])
-    handle(event(), store, llm, intent_model="claude-haiku-5-5", channels=CHANNELS)
+    handle(event(), store, llm, intent_model="claude-haiku-5-5", channels=CHANNELS, policy=Policy(clarify_with="group"))
     [row] = store.get_outbox("t1")
     assert row["text"] == "Which day?" and "bot →" not in row["text"]  # the chat sees the question, nothing else
     bot_rows = [r for r in store.history("54", until=NOW + timedelta(seconds=1)) if r["kind"] == "bot" and r["trace_id"] == "t1"]

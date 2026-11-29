@@ -58,18 +58,20 @@ class Interpretation(BaseModel):
 
 
 def render_user(template: str, member: str | None, squad: str | None, sent_at: datetime, text: str,
-                dates: str = NO_DATES, schedule: str = NO_SCHEDULE, history: str = NO_HISTORY) -> str:
-    """Fill a user template: when it was sent, who sent it (roster pseudonym and squad), and the text."""
+                dates: str = NO_DATES, schedule: str = NO_SCHEDULE, history: str = NO_HISTORY,
+                first_reasoning: str = "") -> str:
+    """Fill a user template: when it was sent, who sent it (roster pseudonym and squad), and the text.
+    `first_reasoning` is only used by templates that have that field (the ambiguity prompt); str.format ignores the rest."""
     sent = sent_at.astimezone(GROUP_TZ)  # the queue round trip leaves only a fixed offset
     who = f"{member} (squad {squad})" if member else "unknown sender"
     return template.format(message_time=f"{sent.strftime('%A %Y-%m-%d %H:%M')} {sent.tzname()}", sender=who, message=text,
-                           dates=dates, schedule=schedule, history=history)
+                           dates=dates, schedule=schedule, history=history, first_reasoning=first_reasoning)
 
 
 def build_user_message(event: Event, prompt: Prompt, dates: str = NO_DATES, schedule: str = NO_SCHEDULE,
-                       history: str = NO_HISTORY) -> RedactedText:
+                       history: str = NO_HISTORY, first_reasoning: str = "") -> RedactedText:
     return RedactedText.mint(render_user(prompt.user_template, event.member, event.squad, event.sent_at, event.text,
-                                         dates, schedule, history))
+                                         dates, schedule, history, first_reasoning))
 
 
 def parse(text: str) -> Interpretation:

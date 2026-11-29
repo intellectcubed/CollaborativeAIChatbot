@@ -60,6 +60,7 @@ class Settings:
     sqs_endpoint_url: str | None
     roster_path: Path
     webhook_token: str | None
+    admin_group_id: str | None = None  # the admin group: messages from it are the admin's choices, not squad chat
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -72,6 +73,7 @@ class Settings:
             sqs_endpoint_url=os.environ.get("SQS_ENDPOINT_URL", "http://localhost:9324") or None,
             roster_path=Path(os.environ.get("ROSTER_PATH", default_roster)),
             webhook_token=os.environ.get("WEBHOOK_TOKEN") or None,
+            admin_group_id=os.environ.get("GROUPME_ADMIN_GROUP_ID", "").strip() or None,
         )
 
 

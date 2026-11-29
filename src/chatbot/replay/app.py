@@ -12,7 +12,7 @@ import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -282,6 +282,34 @@ def create_app(settings=None, store=None, roster=None, post=None, prompts_dir=No
         except httpx.HTTPError:
             raise HTTPException(502, "message processor unavailable")
 
+    class AdminReplyRequest(BaseModel):
+        ref: str
+        option: int
+        note: str = ""
+
+    @app.post("/api/admin/reply")
+    def admin_reply(req: AdminReplyRequest):
+        """A test answer to an admin question. It takes the same path as a reply in the admin group, but is marked
+        as a replay, so its result is shown in the test system and never posted to the real admin group."""
+        if not settings.admin_group_id:
+            raise HTTPException(409, "GROUPME_ADMIN_GROUP_ID is not set, so there is no admin group to reply in")
+        text = f"{req.ref.strip().upper()} {req.option}" + (f" {req.note}" if req.note.strip() else "")
+        payload = {
+            "id": uuid.uuid4().hex,
+            "created_at": int(time.time()),
+            "group_id": settings.admin_group_id,
+            "sender_id": "admin-test",
+            "sender_type": "user",
+            "name": "Admin (test)",
+            "text": text,
+            "system": False,
+            "attachments": [],
+        }
+        try:
+            return post(payload)
+        except httpx.HTTPError:
+            raise HTTPException(502, "message processor unavailable")
+
     @app.post("/api/clear")
     def clear_test_data(body: dict):
         """Empty the test database: traces, outbox and chat history. The store refuses the production database."""
@@ -355,6 +383,24 @@ def create_app(settings=None, store=None, roster=None, post=None, prompts_dir=No
         except RuntimeError as exc:
             raise HTTPException(403, str(exc))
         return {"cleared": True}
+
+    @app.get("/api/admin")
+    def admin_view():
+        """The admin group, read only: each question with its options and what was chosen, and each reply the
+        admin group sent (the reply text itself is not stored; only its status, reference, option and note length)."""
+        questions = []
+        for q in store.list_clarifications(30):
+            asked = next((o for o in store.get_outbox(q["trace_id"]) if o["kind"] == "admin_question"), None)
+            questions.append({"ref": q["ref"], "squad": q["squad"], "member": q["member"], "status": q["status"],
+                              "chosen": q["chosen"], "created_at": q["created_at"], "expires_at": q["expires_at"],
+                              "options": [o["label"] for o in q["options"]],
+                              "question": asked["text"] if asked else None, "trace_id": q["trace_id"]})
+        replies = [{**r, "received_at": r["received_at"]} for r in store.list_admin_replies(50)]
+        now = datetime.now(timezone.utc)
+        spent = store.admin_spend(now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat())
+        threshold = load_llm_config(llm_config_path()).budget.admin_per_day_usd
+        admin_spend = {"today_usd": round(spent, 4), "threshold_usd": threshold, "over": spent > threshold}
+        return {"questions": questions, "replies": replies, "admin_spend": admin_spend}
 
     @app.get("/api/traces")
     def traces():

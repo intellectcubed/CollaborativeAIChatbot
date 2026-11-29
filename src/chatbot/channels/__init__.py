@@ -17,7 +17,7 @@ from chatbot.models import RedactedText
 
 log = logging.getLogger("channels")
 
-KINDS = ("clarify", "confirm", "blocked", "result", "flag")
+KINDS = ("clarify", "confirm", "blocked", "result", "flag", "admin_question")  # admin_question goes to the admin, not the chat
 
 
 @dataclass(frozen=True)
@@ -50,22 +50,34 @@ class Channels:
         self.available, self.routes = available, routes
 
     def for_source(self, source: str) -> Channel:
-        name = self.routes.get(source, "log")
+        return self._named(self.routes.get(source, "log"), source)
+
+    def for_admin(self, source: str | None = None) -> Channel:
+        """Where questions for the admin go. A replay-origin message (a test) goes to the replay outbox by default,
+        never to the real admin group; a live message uses the route named "admin"."""
+        if source == "replay":
+            return self._named(self.routes.get("replay_admin", "replay"), "replay_admin")
+        return self._named(self.routes.get("admin", "log"), "admin")
+
+    def _named(self, name: str, route: str) -> Channel:
         if name not in self.available:
-            log.warning("route %s=%s is not a known channel: using log", source, name)
+            log.warning("route %s=%s is not a known channel: using log", route, name)
             name = "log"
         return self.available[name]
 
 
-DEFAULT_ROUTES = {"live": "log", "replay": "replay"}
+DEFAULT_ROUTES = {"live": "log", "replay": "replay"}  # for_admin() falls back to log when no "admin" route is set
 
 
 def load_channels(path: Path | None = None) -> Channels:
     """Read config/channels.toml for every message. Anything missing or unusable falls back to
     safe routes: live replies are only logged, replay replies go to the outbox."""
     from chatbot.channels.builtin import LogChannel, ReplayChannel
+    from chatbot.channels.groupme import GroupMeChannel
+    from chatbot.channels.groupme_admin import GroupMeAdminChannel
 
-    available = {c.name: c for c in (LogChannel(), ReplayChannel())}
+    available = {c.name: c for c in (LogChannel(), ReplayChannel(), GroupMeChannel.from_env(),
+                                     GroupMeAdminChannel.from_env())}
     routes = dict(DEFAULT_ROUTES)
     path = Path(path or os.environ.get("CHANNELS_PATH") or CONFIG_DIR / "channels.toml")
     try:

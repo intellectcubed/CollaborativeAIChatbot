@@ -13,6 +13,7 @@ are fine.
 """
 
 import hashlib
+import json
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -77,6 +78,36 @@ CREATE TABLE IF NOT EXISTS messages (
     text       TEXT NOT NULL             -- redacted, as everything else in the store
 );
 CREATE INDEX IF NOT EXISTS messages_squad_time ON messages (squad, sent_at);
+CREATE TABLE IF NOT EXISTS clarifications (
+    ref        TEXT PRIMARY KEY,         -- short code the admin quotes in the admin group, e.g. 7F3A
+    trace_id   TEXT NOT NULL,            -- the message that was unclear
+    squad      TEXT,
+    member     TEXT,
+    options    TEXT NOT NULL,            -- JSON: [{label, commands}] as proposed by resolve-ambiguity
+    status     TEXT NOT NULL,            -- open | applied | no_action | other | expired
+    chosen     INTEGER,                  -- the option number the admin picked
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_pending (
+    ref        TEXT PRIMARY KEY,         -- the question the admin is answering, e.g. ADC8
+    stage      TEXT NOT NULL,            -- command (waiting for the command) | confirm (waiting for YES)
+    command    TEXT NOT NULL,            -- JSON: the command so far (action, squad, date, start, end)
+    squad      TEXT,
+    status     TEXT NOT NULL,            -- open | applied | cancelled | expired
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_replies (
+    id          BIGSERIAL PRIMARY KEY,
+    received_at TEXT NOT NULL,
+    status      TEXT NOT NULL,           -- enqueued | not_a_choice | needs_reference | closed_or_unknown | invalid_option | duplicate
+    ref         TEXT,
+    option      INTEGER,
+    note_length INTEGER NOT NULL DEFAULT 0,  -- the admin's note is counted, never stored
+    trace_id    TEXT                     -- the choice's trace, when one was queued
+);
 """
 
 
@@ -101,6 +132,18 @@ def check_payload(value, path="payload"):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _pending(row) -> dict | None:
+    if row is None:
+        return None
+    return {**row, "command": json.loads(row["command"])}
+
+
+def _clarification(row) -> dict | None:
+    if row is None:
+        return None
+    return {**row, "options": json.loads(row["options"])}
 
 
 PRODUCTION_DATABASE = "chatbot_prod"
@@ -150,6 +193,105 @@ class TraceStore:
             raise
         finally:
             conn.close()
+
+    # ---- clarifications: a question sent to the admin, waiting for the admin's choice
+
+    def open_clarification(self, ref, trace_id, squad, member, options_json, expires_at) -> None:
+        """`options_json` is the JSON list of options, as RedactedText (its labels come from the model)."""
+        for v in (ref, trace_id, squad, member, options_json):
+            check_payload(v)
+        with self._conn() as c:
+            c.execute("INSERT INTO clarifications(ref, trace_id, squad, member, options, status, created_at, expires_at)"
+                      " VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                      (ref, trace_id, squad, member, options_json, "open", _now(), expires_at))
+
+    def get_clarification(self, ref) -> dict | None:
+        with self._conn() as c:
+            return _clarification(c.execute("SELECT * FROM clarifications WHERE ref=%s", (ref,)).fetchone())
+
+    def open_clarification_for_squad(self, squad, now) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM clarifications WHERE squad=%s AND status='open' AND expires_at > %s"
+                            " ORDER BY created_at DESC LIMIT 1", (squad, now)).fetchone()
+        return _clarification(row)
+
+    def open_clarifications(self, now) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM clarifications WHERE status='open' AND expires_at > %s"
+                             " ORDER BY created_at", (now,)).fetchall()
+        return [_clarification(r) for r in rows]
+
+    def close_clarification(self, ref, status, chosen=None) -> bool:
+        """Close an open question. Returns False if it was not open (already answered, or expired)."""
+        with self._conn() as c:
+            cur = c.execute("UPDATE clarifications SET status=%s, chosen=%s WHERE ref=%s AND status='open'",
+                            (status, chosen, ref))
+            return cur.rowcount == 1
+
+    def list_clarifications(self, limit=30) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM clarifications ORDER BY created_at DESC LIMIT %s", (limit,)).fetchall()
+        return [_clarification(r) for r in rows]
+
+    # ---- admin replies: what the admin group sent and what happened to it (the text itself is not stored)
+
+    def record_admin_reply(self, *, status, ref=None, option=None, note_length=0, trace_id=None) -> None:
+        for v in (status, ref, trace_id):
+            check_payload(v)
+        with self._conn() as c:
+            c.execute("INSERT INTO admin_replies(received_at, status, ref, option, note_length, trace_id)"
+                      " VALUES (%s,%s,%s,%s,%s,%s)", (_now(), status, ref, option, note_length, trace_id))
+
+    def list_admin_replies(self, limit=50) -> list[dict]:
+        with self._conn() as c:
+            return list(c.execute("SELECT * FROM admin_replies ORDER BY id DESC LIMIT %s", (limit,)).fetchall())
+
+    # ---- admin pending: a command the admin is giving, or one waiting for YES
+
+    def open_pending(self, ref, stage, command: dict, squad, expires_at) -> None:
+        for v in (ref, stage, squad):
+            check_payload(v)
+        now = _now()
+        with self._conn() as c:
+            c.execute("INSERT INTO admin_pending(ref, stage, command, squad, status, created_at, updated_at, expires_at)"
+                      " VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (ref) DO UPDATE SET stage=EXCLUDED.stage,"
+                      " command=EXCLUDED.command, squad=EXCLUDED.squad, status='open', updated_at=EXCLUDED.updated_at,"
+                      " expires_at=EXCLUDED.expires_at",
+                      (ref, stage, json.dumps(command), squad, "open", now, now, expires_at))
+
+    def get_pending(self, ref) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM admin_pending WHERE ref=%s", (ref,)).fetchone()
+        return _pending(row)
+
+    def open_pendings(self, now) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM admin_pending WHERE status='open' AND expires_at > %s ORDER BY created_at",
+                             (now,)).fetchall()
+        return [_pending(r) for r in rows]
+
+    def set_pending_stage(self, ref, stage, command: dict) -> bool:
+        with self._conn() as c:
+            cur = c.execute("UPDATE admin_pending SET stage=%s, command=%s, updated_at=%s WHERE ref=%s AND status='open'",
+                            (stage, json.dumps(command), _now(), ref))
+            return cur.rowcount == 1
+
+    def close_pending(self, ref, status) -> bool:
+        """Close an open command or confirmation. Returns False if it was not open."""
+        with self._conn() as c:
+            cur = c.execute("UPDATE admin_pending SET status=%s, updated_at=%s WHERE ref=%s AND status='open'",
+                            (status, _now(), ref))
+            return cur.rowcount == 1
+
+    def expire_pendings(self, now) -> int:
+        with self._conn() as c:
+            cur = c.execute("UPDATE admin_pending SET status='expired' WHERE status='open' AND expires_at <= %s", (now,))
+            return cur.rowcount
+
+    def expire_clarifications(self, now) -> int:
+        with self._conn() as c:
+            cur = c.execute("UPDATE clarifications SET status='expired' WHERE status='open' AND expires_at <= %s", (now,))
+            return cur.rowcount
 
     # ---- traces
 
@@ -312,6 +454,30 @@ class TraceStore:
         with self._conn() as c:
             return list(c.execute("SELECT * FROM traces WHERE (%s OR source <> 'lab') ORDER BY created_at DESC LIMIT %s",
                                   (include_lab, limit)).fetchall())
+
+    def clarifications_since(self, since: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM clarifications WHERE created_at >= %s ORDER BY created_at", (since,)).fetchall()
+        return [_clarification(r) for r in rows]
+
+    def admin_replies_since(self, since: str) -> list[dict]:
+        with self._conn() as c:
+            return list(c.execute("SELECT * FROM admin_replies WHERE received_at >= %s ORDER BY id", (since,)).fetchall())
+
+    def admin_turn_outputs(self, since: str) -> list[dict]:
+        """The output of each admin turn step since `since`: how the command was read, and what came of it."""
+        with self._conn() as c:
+            rows = c.execute("SELECT output_json FROM steps WHERE name = 'admin_turn' AND started_at >= %s::text",
+                             (since,)).fetchall()
+        return [dict(r["output_json"] or {}) for r in rows]
+
+    def admin_spend(self, since: str) -> float:
+        """Recorded cost of the admin model calls (reading an admin's command) started at or after `since` (ISO time)."""
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT COALESCE(SUM((output_json->>'cost_usd')::float), 0) AS spent FROM steps"
+                " WHERE name = 'llm:admin' AND started_at >= %s::text", (since,)).fetchone()
+        return float(row["spent"] or 0)
 
     def llm_spend(self, trace_id=None, since=None) -> float:
         """Sum of the recorded cost of model calls, for one trace and/or steps started at or after `since` (ISO time)."""
