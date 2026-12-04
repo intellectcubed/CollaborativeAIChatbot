@@ -14,8 +14,8 @@ To allow DMs, the chatbot has to have an account that it can use that it imperso
 
 | Account | Purpose |
 |---------|---------|
-|gnowakowski@gmail.com | GroupMe Rep for 43|
-|gmn314@yahoo.com | Assumed by chatbot to message admin|
+|<account email, not recorded here> | GroupMe Rep for 43|
+|<account email, not recorded here> | Assumed by chatbot to message admin|
 
 ## 1. URLs
 
