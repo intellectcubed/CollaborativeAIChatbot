@@ -23,3 +23,10 @@ announce_results = false
 # When a message reads as a squad giving up coverage on a date, and the sender's squad is not on the
 # calendar for that date, skip the model and ask the sender which day they meant. Adds never ask.
 ask_if_unscheduled = true
+
+# Who is asked when the chatbot is not sure of a message (confidence below apply_min_confidence):
+#   "group": ask the sender in the group chat (the existing behaviour)
+#   "admin": post the numbered outcomes to the admin group, where the admin replies with a number
+# Admin mode needs GROUPME_ADMIN_BOT_ID and GROUPME_ADMIN_GROUP_ID in the deployment's .env (dev and prod differ).
+#clarify_with = "group"
+clarify_with = "admin"

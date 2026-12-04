@@ -14,6 +14,7 @@ from chatbot.config import CONFIG_DIR
 
 log = logging.getLogger("policy")
 MODES = {"dry_run", "live"}
+CLARIFY_WITH = {"group", "admin"}
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Policy:
     allow_cross_squad_edits: bool = False
     announce_results: bool = False  # also tell the sender what was done; questions are always sent
     ask_if_unscheduled: bool = False  # skip Tier 1 and ask when a squad giving up coverage is not on the schedule that day
+    clarify_with: str = "group"  # group: ask the sender in the chat; admin: direct message the admin with options
 
     @property
     def live(self) -> bool:
@@ -52,9 +54,12 @@ def load_policy(path: Path | None = None) -> Policy:
             allow_cross_squad_edits=bool(data.get("allow_cross_squad_edits", False)),
             announce_results=data.get("announce_results", False),
             ask_if_unscheduled=data.get("ask_if_unscheduled", False),
+            clarify_with=str(data.get("clarify_with", "group")),
         )
         if not isinstance(policy.announce_results, bool) or not isinstance(policy.ask_if_unscheduled, bool):
             raise ValueError("announce_results and ask_if_unscheduled must be true or false")
+        if policy.clarify_with not in CLARIFY_WITH:
+            raise ValueError("clarify_with must be group or admin")
         if policy.mode not in MODES or not 0 <= policy.ask_min_confidence <= policy.apply_min_confidence <= 1:
             raise ValueError("invalid policy values")
         return policy

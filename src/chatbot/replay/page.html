@@ -129,6 +129,7 @@
   <nav class="tabs">
     <button type="button" data-tab="trace" class="on">Trace</button>
     <button type="button" data-tab="history">History</button>
+    <button type="button" data-tab="admin">Admin</button>
     <button type="button" data-tab="prompts">Prompts</button>
     <span class="spacer"></span>
     <button id="themeBtn" type="button" class="lab" title="Switch between the dark and light colours">Light theme</button>
@@ -138,6 +139,18 @@
   <!-- Trace: the selected message's steps. Replaced each time a new message is sent. -->
   <section id="tab-trace">
     <div id="detail">Select a trace, or send a message.</div>
+  </section>
+
+  <!-- Admin: the admin group, read only. Each question asked, its options, what was chosen, and each reply received. -->
+  <section id="tab-admin" hidden>
+    <div class="bar">
+      <button id="aRefresh" type="button" class="small">Refresh</button>
+      <span id="aCount" class="status"></span>
+    </div>
+    <h4>Questions asked in the admin group</h4>
+    <table class="grid" id="aQuestions"></table>
+    <h4>Replies received from the admin group</h4>
+    <table class="grid" id="aReplies"></table>
   </section>
 
   <!-- History: the stored chat, which the next message's prompt is given. Full control: add, edit, delete, clear. -->
@@ -273,7 +286,7 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const TABS = ["trace", "history", "prompts"];
+const TABS = ["trace", "history", "admin", "prompts"];
 let selected = null;
 let members = [];
 let currentTrace = null;
@@ -464,9 +477,27 @@ function setTab(name) {
   for (const t of TABS) $("tab-" + t).hidden = t !== name;
   document.querySelectorAll("nav.tabs button[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   if (name === "history") loadHistory();
+  if (name === "admin") loadAdmin();
   if (name === "prompts" && (!lab || lab.name !== $("pName").value)) pickPrompt();
 }
 document.querySelectorAll("nav.tabs button[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ---- admin tab: the admin group's questions and replies. Read only.
+async function loadAdmin() {
+  const v = await api("/api/admin");
+  const s = v.admin_spend;
+  const spend = "admin model spend today " + "$" + s.today_usd.toFixed(4) + " of " + "$" + s.threshold_usd.toFixed(2);
+  $("aCount").textContent = v.questions.length + " questions, " + v.replies.length + " replies · " + spend +
+    (s.over ? " · OVER THE ADMIN THRESHOLD: investigate admin use" : "");
+  $("aQuestions").innerHTML = "<tr><th>Ref</th><th>Squad</th><th>Member</th><th>Status</th><th>Chosen</th><th>Asked</th><th>Question and options</th></tr>" +
+    v.questions.map(q => `<tr><td>${esc(q.ref)}</td><td>${esc(q.squad ?? "")}</td><td>${esc(q.member ?? "")}</td>` +
+      `<td>${esc(q.status)}</td><td>${q.chosen ?? ""}</td><td>${esc(q.created_at)}</td>` +
+      `<td><pre class="posted">${esc(q.question ?? "(question text not found)")}</pre></td></tr>`).join("");
+  $("aReplies").innerHTML = "<tr><th>Received</th><th>Status</th><th>Ref</th><th>Option</th><th>Note length</th><th>Trace</th></tr>" +
+    v.replies.map(r => `<tr><td>${esc(r.received_at)}</td><td>${esc(r.status)}</td><td>${esc(r.ref ?? "")}</td>` +
+      `<td>${r.option ?? ""}</td><td>${r.note_length}</td><td>${esc(r.trace_id ?? "")}</td></tr>`).join("");
+}
+$("aRefresh").onclick = loadAdmin;
 
 // ---- history tab: the stored chat. Edits here change the test database directly; production never edits history.
 let editingHistory = null, historyRows = [];

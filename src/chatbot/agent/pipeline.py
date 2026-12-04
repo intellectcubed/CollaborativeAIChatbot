@@ -24,7 +24,7 @@ from chatbot.interfaces.llm import is_transient as _llm_transient
 from chatbot.interfaces.llm_manager import BoundLlm
 from chatbot.models import Event
 from chatbot.policy import Policy
-from chatbot.schedule.client import Calendar, CalendarUnavailable
+from chatbot.schedule.client import Calendar, CalendarError, CalendarUnavailable
 from chatbot.tracing.store import Step, TraceStore
 
 log = logging.getLogger("agent")
@@ -64,6 +64,7 @@ class Context:
     policy: Policy = field(default_factory=Policy)
     plan: list[PlannedAction] = field(default_factory=list)
     decision: str | None = None  # from the gate: apply | confirm | flag
+    ambiguity_options: list[dict] = field(default_factory=list)  # from ResolveAmbiguity: [{label, commands}] for the admin poll
     channels: Channels | None = None  # where replies go; None: nothing is sent
     outcome: str | None = None
 
@@ -96,6 +97,9 @@ def run_pipeline(stages: list[Stage], ctx: Context) -> None:
         except Exception as exc:
             if is_transient(exc):
                 raise
+            if isinstance(exc, CalendarError):
+                # the calendar's own message says which request failed; it carries no message text
+                log.warning("trace=%s stage %s failed: calendar: %s", tid, stage.name, exc)
             log.warning("trace=%s stage %s failed: %s", tid, stage.name, type(exc).__name__)
             if stage.fail_open:
                 continue

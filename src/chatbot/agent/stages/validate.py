@@ -3,7 +3,7 @@ from datetime import date
 from chatbot.agent.pipeline import Stage
 from chatbot.agent.plan import PlannedAction, shift_hint
 from chatbot.config import load_allowlist
-from chatbot.models import RedactedText
+from chatbot.models import RedactedText, admin_originated
 from chatbot.schedule import verify
 from chatbot.schedule.windows import split_span, valid_windows
 
@@ -76,7 +76,7 @@ class Validate(Stage):
 
     def _check(self, a, ctx, days):
         policy = ctx.policy
-        if not policy.allow_cross_squad_edits and str(a.squad) != (ctx.event.squad or ""):
+        if not policy.allow_cross_squad_edits and not admin_originated(ctx.event) and str(a.squad) != (ctx.event.squad or ""):
             reason = "unknown_sender" if ctx.event.squad is None else "cross_squad_edit"
             self._set(a, "blocked", reason, f"Not applied: {a.summary()} (the sender's squad is {ctx.event.squad or 'unknown'}; "
                       "only your own squad's shifts can be changed here)")
